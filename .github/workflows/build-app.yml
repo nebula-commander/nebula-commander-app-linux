@@ -1,0 +1,103 @@
+name: Build Linux App
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    paths:
+      - 'nebula_commander_app/**'
+      - 'packaging/**'
+      - '.github/workflows/build-app.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    name: Build .deb
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build desktop .deb
+        run: python3 packaging/deb/build.py --version "$(echo "${GITHUB_REF_NAME}" | sed 's/^v//; s/^main$/0.0.0/')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nebula-commander-desktop.deb
+          path: packaging/deb/dist/nebula-commander-desktop_*_all.deb
+          if-no-files-found: error
+
+  build-rpm:
+    name: Build .rpm
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install rpm tooling
+        run: sudo apt-get update && sudo apt-get install -y rpm
+      - name: Build desktop .rpm
+        run: python3 packaging/rpm/build.py --version "$(echo "${GITHUB_REF_NAME}" | sed 's/^v//; s/^main$/0.0.0/')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nebula-commander-desktop.rpm
+          path: packaging/rpm/dist/nebula-commander-desktop-*.noarch.rpm
+          if-no-files-found: error
+
+  build-flatpak:
+    name: Build Flatpak
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install flatpak and flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+      - run: flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - run: flatpak install --user -y flathub org.gnome.Platform//51 org.gnome.Sdk//51
+      - name: Refresh vendored sources
+        working-directory: packaging/flatpak
+        run: python3 sync-sources.py
+      - name: Build
+        working-directory: packaging/flatpak
+        run: |
+          flatpak-builder --force-clean --user --repo=repo --install-deps-from=flathub \
+            build-dir org.beardedtek.NebulaCommander.yaml
+      - name: Bundle
+        working-directory: packaging/flatpak
+        run: flatpak build-bundle repo org.beardedtek.NebulaCommander.flatpak org.beardedtek.NebulaCommander
+      - uses: actions/upload-artifact@v4
+        with:
+          name: org.beardedtek.NebulaCommander.flatpak
+          path: packaging/flatpak/org.beardedtek.NebulaCommander.flatpak
+          if-no-files-found: error
+
+  release:
+    name: Upload to Release
+    needs: [build-deb, build-rpm, build-flatpak]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Flatten and checksum
+        run: |
+          cd artifacts
+          for d in */; do
+            d="${d%/}"
+            f=$(find "$d" -maxdepth 1 -type f -print -quit)
+            [ -z "$f" ] && continue
+            mv "$f" "./.tmp_$d"; rmdir "$d" 2>/dev/null || true
+            mv "./.tmp_$d" "./$(basename "$f")"
+          done
+          sha256sum nebula-commander-*.deb nebula-commander-*.rpm org.beardedtek.NebulaCommander.flatpak > SHA256SUMS.txt
+          ls -la
+      - uses: softprops/action-gh-release@v2.4.2
+        with:
+          files: artifacts/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

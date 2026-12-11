@@ -1,7 +1,7 @@
 """
-Client for the system D-Bus service client/linux/dbus_server.py exposes
+Client for the system D-Bus service ncclient/linux/dbus_server.py exposes
 from inside the privileged `ncclient run` process - used by
-client/linux/desktop.py in place of the old design's direct file access to
+nebula_commander_app/desktop.py in place of the old design's direct file access to
 /var/lib/ncclient/*. See dbus_server.py's module docstring for the full
 rationale (Flathub permission minimization, dropping the
 nebula-commander-group/relogin requirement, keeping the enrollment token
@@ -11,7 +11,7 @@ Every call here can raise DBusServiceError - the service isn't reachable
 (not running/installed, or - if nothing owns the well-known name - D-Bus's
 own activation-lookup failure, which surfaces the same way), the caller
 isn't authorized, or the service reported a Failed error. desktop.py checks
-client.linux.service_control.get_state() before most calls anyway (mirrors
+nebula_commander_app.service_control.get_state() before most calls anyway (mirrors
 the old design's own pattern), so the "service not running" case is
 normally already handled before it would ever reach here.
 """
@@ -118,7 +118,7 @@ def _n(method: str, network: "str | None", signature: str = "", body: tuple = ()
 
 def get_status(network: "str | None" = None) -> dict:
     """Returns the placeholder {"state": "unknown", ...} shape (matching
-    client/status_store.py's own convention) if the service can't be
+    ncclient/core/status_store.py's own convention) if the service can't be
     reached at all, rather than raising - status display should always
     have something to show."""
     try:
@@ -212,12 +212,12 @@ def get_config_yaml(network: "str | None" = None) -> str:
 
 
 def validate_new_subnet_route(new_route: str, currently_accepted: "list[dict] | None") -> "str | None":
-    """Standalone copy of client/service_api.py's pure CIDR-overlap check -
+    """Standalone copy of ncclient/core/service_api.py's pure CIDR-overlap check -
     used for instant UI feedback as the user toggles a route switch, before
     even calling accept_route(). Deliberately duplicated rather than
-    imported from client.service_api (which pulls in requests/PyYAML via
-    client.ncclient, a dependency chain this desktop app otherwise has no
-    reason to carry - see packaging/deb/build.py's _LINUX_SOURCE_FILES)."""
+    imported from ncclient.core.service_api (which pulls in requests/PyYAML via
+    ncclient.cli, a dependency chain this desktop app otherwise has no
+    reason to carry - see packaging/deb/build.py's _APP_SOURCE_FILES)."""
     try:
         new_net = ipaddress.ip_network(new_route, strict=False)
     except ValueError as e:

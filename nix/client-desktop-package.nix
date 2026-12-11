@@ -5,7 +5,7 @@
 let
   # PyGObject/GTK4/libadwaita, real runtime dependencies here (unlike the
   # .deb/Flatpak packaging, which had to avoid PyGObject in anything
-  # PyInstaller needs to freeze - client/ncclient.py's CLI/service binary.
+  # PyInstaller needs to freeze - ncclient's CLI/service binary.
   # This package never gets frozen at all, so that constraint doesn't
   # apply: it's plain Nix dependency-closure wrapping, the same as any
   # other GTK4 app.
@@ -16,13 +16,8 @@ let
 
   desktopFiles = repoSrc + "/packaging/flatpak";
 
-  # Keep in sync with packaging/deb/build.py's _LINUX_SOURCE_FILES - all
-  # three packaging paths (.deb, Flatpak, this) ship the same plain-Python
-  # client/linux/*.py payload. client/__init__.py alone (not the rest of
-  # client/*.py) is all that's needed from the top-level client package -
-  # desktop.py no longer imports client.config/client.token_store/
-  # client.ncclient at all, only client.linux.* modules talking to the
-  # D-Bus service over jeepney.
+  # Keep in sync with packaging/deb/build.py's _APP_SOURCE_FILES - all three packaging
+  # paths (.deb, Flatpak, this) ship the same plain-Python payload.
   linuxSourceFiles = [
     "__init__.py"
     "desktop.py"
@@ -35,9 +30,9 @@ in
 
 pkgs.stdenv.mkDerivation {
   pname = "nebula-commander-desktop";
-  version = "0.1.8"; # matches nix/client-package.nix's version
+  version = "0.1.8";
 
-  src = repoSrc + "/client";
+  src = repoSrc + "/nebula_commander_app";
 
   nativeBuildInputs = with pkgs; [
     wrapGAppsHook4
@@ -55,15 +50,14 @@ pkgs.stdenv.mkDerivation {
   installPhase = ''
     runHook preInstall
 
-    install -Dm644 __init__.py "$out/share/nebula-commander-desktop/client/__init__.py"
     ${pkgs.lib.concatMapStringsSep "\n" (f:
-      ''install -Dm644 "linux/${f}" "$out/share/nebula-commander-desktop/client/linux/${f}"''
+      ''install -Dm644 "${f}" "$out/share/nebula-commander-desktop/nebula_commander_app/${f}"''
     ) linuxSourceFiles}
 
     mkdir -p "$out/bin"
     cat > "$out/bin/nebula-commander-desktop" <<WRAPPER
     #!/bin/sh
-    exec ${pythonEnv}/bin/python3 "$out/share/nebula-commander-desktop/client/linux/desktop.py" "\$@"
+    exec ${pythonEnv}/bin/python3 "$out/share/nebula-commander-desktop/nebula_commander_app/desktop.py" "\$@"
     WRAPPER
     chmod +x "$out/bin/nebula-commander-desktop"
 

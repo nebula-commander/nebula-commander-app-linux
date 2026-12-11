@@ -15,24 +15,24 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
-  # "Run on startup" toggle (client/linux/autostart.py) - a real host path
+  # "Run on startup" toggle (nebula_commander_app/autostart.py) - a real host path
   # alias Flatpak supports for exactly this purpose (autostart .desktop
   # entries), not the sandboxed per-app config dir.
   - --filesystem=xdg-config/autostart:create
-  # Desktop notifications (client/linux/notify.py) - standard, unremarkable
+  # Desktop notifications (nebula_commander_app/notify.py) - standard, unremarkable
   # Flatpak permission.
   - --talk-name=org.freedesktop.Notifications
-  # client/linux/service_control.py's Start/Stop/Restart (direct D-Bus
+  # nebula_commander_app/service_control.py's Start/Stop/Restart (direct D-Bus
   # calls to systemd's own Manager, not a systemctl/flatpak-spawn
   # subprocess - see that module's docstring). Authorized by the existing
   # polkit rule scoped to exactly the ncclient.service unit.
   - --system-talk-name=org.freedesktop.systemd1
-  # client/linux/dbus_client.py's calls to client/linux/dbus_server.py's
+  # nebula_commander_app/dbus_client.py's calls to ncclient/linux/dbus_server.py's
   # custom service (status/settings/enroll/route management), authorized
   # per-call via polkit - this one scoped permission is what replaces the
   # old design's --filesystem=/var/lib/ncclient:rw and
   # --talk-name=org.freedesktop.Flatpak (flatpak-spawn --host systemctl)
-  # entirely; see client/linux/dbus_server.py's module docstring for the
+  # entirely; see ncclient/linux/dbus_server.py's module docstring for the
   # full rationale (this is the actual Flathub-prep fix, not a config
   # tweak - the shared-file design had no portal equivalent and would have
   # needed heavy justification to survive review, with no guarantee of
@@ -74,28 +74,21 @@ modules:
       - install -Dm644 org.beardedtek.NebulaCommander.svg /app/share/icons/hicolor/scalable/apps/org.beardedtek.NebulaCommander.svg
       - install -Dm644 org.beardedtek.NebulaCommander.metainfo.xml /app/share/metainfo/org.beardedtek.NebulaCommander.metainfo.xml
       # Keep this file list in sync with packaging/deb/build.py's
-      # _CLIENT_SOURCE_FILES / _LINUX_SOURCE_FILES - both packages ship the
-      # same plain-Python payload, just at different install prefixes
-      # (/usr/share/... there, /app/share/... here). Only client/__init__.py
-      # itself is needed now (so `client` resolves as a regular package for
-      # the `from client.linux import ...` imports) - desktop.py no longer
-      # imports client.config/client.token_store/client.ncclient at all.
+      # _APP_SOURCE_FILES - both packages ship the same plain-Python payload,
+      # just at different install prefixes (/usr/share/... there, /app/share/...
+      # here).
       - |
         set -e
-        install -Dm644 "client/__init__.py" "/app/share/nebula-commander-desktop/client/__init__.py"
         for f in __init__.py desktop.py notify.py service_control.py autostart.py dbus_client.py; do
-          install -Dm644 "client/linux/$f" "/app/share/nebula-commander-desktop/client/linux/$f"
+          install -Dm644 "nebula_commander_app/$f" "/app/share/nebula-commander-desktop/nebula_commander_app/$f"
         done
-    # Local, self-contained sources only (no `../../` reaching outside this
-    # directory) - required for Flathub, whose submission repos are
-    # isolated from the rest of this monorepo. `client/` here is a vendored
-    # copy kept in sync by running `python3 sync-sources.py` (see that
-    # script's own docstring) before every build/submission, not a
-    # reference into the live repo tree.
+    # Local, self-contained sources only (required for Flathub, whose submission
+    # repos are isolated). `nebula_commander_app/` here is a vendored copy kept in
+    # sync by running `python3 sync-sources.py` before every build/submission.
     sources:
       - type: dir
-        path: src/client
-        dest: client
+        path: src/nebula_commander_app
+        dest: nebula_commander_app
       - type: file
         path: launcher.sh
       - type: file

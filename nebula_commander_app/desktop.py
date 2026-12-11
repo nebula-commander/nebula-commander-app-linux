@@ -1,6 +1,6 @@
 """
 Nebula Commander Linux desktop app: a GTK4 + libadwaita (Adw) native GUI for
-the ncclient systemd service (see client/ncclient.py's `install`/`run`
+the ncclient systemd service (see ncclient/cli.py's `install`/`run`
 subcommands), which does the actual polling/config/cert/DNS/Nebula-process
 work as root. This process itself runs unprivileged, as a normal user
 session app - no elevation, no daemon of its own.
@@ -38,7 +38,7 @@ pre-1.4 pattern, still perfectly valid on newer libadwaita too.
 No tray icon, no persistent on-screen indicator - see git history/project
 notes for why (GNOME Shell has no built-in tray support; a literal
 "permanent notification" doesn't work either). Transient notifications on
-real state changes come from client/linux/notify.py; this window handles
+real state changes come from nebula_commander_app/notify.py; this window handles
 everything needing real interaction - enroll, settings, the route
 accept/reject picker.
 
@@ -49,7 +49,7 @@ config - with Remove. "Add network" enrolls in another one. A host has one exit
 node, so picking one in a network replaces another network's. Against a service from
 before 0.8.0 (no ListNetworks) the app shows its single network as before.
 
-Run from repo root: python -m client.linux.desktop
+Run from repo root: python -m nebula_commander_app.desktop
 """
 from __future__ import annotations
 
@@ -67,8 +67,8 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 def _ensure_path() -> None:
     here = os.path.dirname(os.path.abspath(__file__))
-    # client/linux -> client -> repo root
-    root = os.path.dirname(os.path.dirname(here))
+    # nebula_commander_app -> its parent (repo root / install dir)
+    root = os.path.dirname(here)
     if root not in sys.path:
         sys.path.insert(0, root)
 
@@ -76,13 +76,13 @@ def _ensure_path() -> None:
 _ensure_path()
 
 # All state (status/settings/routes/enroll/config) goes through the D-Bus
-# service client/linux/dbus_server.py exposes from inside the privileged
-# `ncclient run` process - no direct file access, no client.config/
-# client.token_store/client.ncclient import here at all (see dbus_client.py's
+# service ncclient/linux/dbus_server.py exposes from inside the privileged
+# `ncclient run` process - no direct file access, no ncclient.core.config/
+# ncclient.core.token_store/ncclient.cli import here at all (see dbus_client.py's
 # module docstring for the full rationale: this is what lets the Flatpak
 # build drop --filesystem=/var/lib/ncclient:rw entirely, and what keeps the
 # enrollment token out of this unprivileged process).
-from client.linux import autostart, dbus_client, notify, service_control  # noqa: E402
+from nebula_commander_app import autostart, dbus_client, notify, service_control  # noqa: E402
 
 APP_ID = "org.beardedtek.NebulaCommander"
 POLL_MS = 3000
@@ -476,7 +476,7 @@ class MainWindow(Adw.ApplicationWindow):
                 urgency = "critical" if state == "error" else "normal"
                 notify.notify(n.get("name") or "Nebula Commander", st.get("message") or f"Status: {state}", urgency=urgency)
             self._prev_network_states[key] = state
-            # A server move announced (client/server_move.py): say so once per move, so a
+            # A server move announced (ncclient/core/server_move.py): say so once per move, so a
             # move nobody here expected gets noticed during the wait.
             move = (n.get("pending_move") or {}).get("new_url")
             if move and self._prev_moves.get(key) != move:
@@ -705,7 +705,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._build_updates_group(page)
         return page
 
-    # ---- Automatic updates (client/updates.py, via D-Bus) ----
+    # ---- Automatic updates (ncclient/core/updates.py, via D-Bus) ----
 
     def _build_updates_group(self, page: Adw.PreferencesPage) -> None:
         self.updates_group = Adw.PreferencesGroup(
@@ -962,8 +962,8 @@ class MainWindow(Adw.ApplicationWindow):
                 launch_dir = os.path.join(xdg_data, "nebula-commander")
                 os.makedirs(launch_dir, exist_ok=True)
                 script_path = os.path.join(launch_dir, "ncclient-desktop-launch.sh")
-                repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-                content = f'#!/bin/sh\ncd "{repo_root}"\nexec "{sys.executable}" -m client.linux.desktop\n'
+                repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                content = f'#!/bin/sh\ncd "{repo_root}"\nexec "{sys.executable}" -m nebula_commander_app.desktop\n'
                 with open(script_path, "w", encoding="utf-8") as f:
                     f.write(content)
                 os.chmod(script_path, 0o700)

@@ -2,7 +2,7 @@
 Linux auto-start at login via an XDG autostart .desktop file
 (~/.config/autostart/), the standard mechanism honored by GNOME, KDE, XFCE,
 Cinnamon, MATE and friends alike - the closest cross-desktop equivalent to
-the Windows HKCU Run key (see client/windows-app/Services/AutoStart.cs).
+the Windows HKCU Run key (see nebula-commander-app-windows Services/AutoStart.cs).
 """
 from __future__ import annotations
 

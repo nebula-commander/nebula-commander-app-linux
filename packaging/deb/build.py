@@ -1,37 +1,18 @@
 #!/usr/bin/env python3
 """
-Build .deb packages for nebula-commander: three separate, independently
-installable packages (matching the project's Windows MSI split between the
-service and the WinUI3 app):
+Build the nebula-commander-desktop .deb: the GTK4/libadwaita desktop app, shipped
+as plain Python source (GTK/PyGObject freezes poorly with PyInstaller), depending on
+python3-gi/gir1.2-gtk-4.0/gir1.2-adw-1 (arch: all).
 
-  nebula-commander-client   - frozen ncclient CLI binary (arch-specific)
-  nebula-commander-service  - systemd unit + D-Bus policy + polkit action/
-                               rule; depends on the distro's own packaged
-                               'nebula' rather than bundling one (arch: all)
-  nebula-commander-desktop  - GTK4/libadwaita desktop app, shipped as plain
-                               Python source (not frozen - GTK/PyGObject
-                               freezes poorly with PyInstaller) depending on
-                               python3-gi/gir1.2-gtk-4.0/gir1.2-adw-1 (arch: all)
+The app talks to the nebula-commander-service package over the system D-Bus service
+org.beardedtek.NebulaCommander1 (ncclient/linux/dbus_server.py in the
+nebula-commander-service repo). The client and service packages are built there.
 
-Desktop <-> service IPC is a system D-Bus service (org.beardedtek.
-NebulaCommander1, hosted inside the privileged ncclient process - see
-client/linux/dbus_server.py), authorized per-call via polkit for any active
-local session - not a shared group/group-writable directory, so there's no
-usermod/relogin step in nebula-commander-service's postinst.
-
-Builds via plain `dpkg-deb --build --root-owner-group` against a staged
-directory tree, not full dpkg-buildpackage/debhelper - these are standalone
-binary .deb files attached to GitHub Releases, not uploaded to a real Debian
-archive, so the lighter-weight approach is enough (see the approved
-packaging plan for the reasoning).
-
-Requires: dpkg-deb - run this on a Debian/Ubuntu host (a debian:12 or
-ubuntu:24.04 container, or WSL, work fine; the Windows dev machine this was
-written on does not have dpkg-deb natively).
+Built via plain `dpkg-deb --build --root-owner-group` against a staged tree.
+Requires dpkg-deb (Debian/Ubuntu host, container or WSL).
 
 Usage:
     python3 build.py --version 0.5.2
-    python3 build.py --version 0.5.2 --only desktop service
 """
 from __future__ import annotations
 
@@ -49,17 +30,7 @@ DIST_DIR = HERE / "dist"
 
 _DEB_ARCH_MAP = {"x86_64": "amd64", "aarch64": "arm64", "amd64": "amd64", "arm64": "arm64"}
 
-# The desktop app no longer imports client.config/client.token_store/
-# client.ncclient at all - everything goes through client/linux/dbus_client.py
-# to the D-Bus service client/linux/dbus_server.py hosts inside the
-# privileged ncclient process instead (see client/linux/desktop.py's module
-# docstring). Only __init__.py is still needed, so `client` is unambiguously
-# a regular package (not relying on PEP 420 namespace-package behavior) for
-# the `from client.linux import ...` imports below to resolve.
-_CLIENT_SOURCE_FILES = [
-    "__init__.py",
-]
-_LINUX_SOURCE_FILES = [
+_APP_SOURCE_FILES = [
     "__init__.py",
     "desktop.py",
     "notify.py",
@@ -67,6 +38,7 @@ _LINUX_SOURCE_FILES = [
     "autostart.py",
     "dbus_client.py",
 ]
+ICON_SOURCE = REPO_ROOT / "packaging" / "flatpak" / "org.beardedtek.NebulaCommander.svg"
 
 
 def deb_arch(machine: str | None) -> str:
@@ -112,47 +84,6 @@ def build_deb(stage_dir: Path, output_path: Path) -> None:
     print(f"Built {output_path}")
 
 
-def stage_client(version: str, arch: str, ncclient_binary: Path, work_dir: Path) -> Path:
-    stage = work_dir / "nebula-commander-client"
-    copy_tree(HERE / "client" / "payload", stage)
-    (stage / "DEBIAN").mkdir(parents=True, exist_ok=True)
-    control = render_control(HERE / "client" / "DEBIAN" / "control.in", version, arch)
-    (stage / "DEBIAN" / "control").write_text(control, encoding="utf-8")
-
-    bin_dir = stage / "usr" / "bin"
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    dest_bin = bin_dir / "ncclient"
-    shutil.copy2(ncclient_binary, dest_bin)
-    dest_bin.chmod(0o755)
-    return stage
-
-
-def stage_service(version: str, arch: str, work_dir: Path) -> Path:
-    stage = work_dir / "nebula-commander-service"
-    copy_tree(HERE / "service" / "payload", stage)
-    (stage / "DEBIAN").mkdir(parents=True, exist_ok=True)
-    control = render_control(HERE / "service" / "DEBIAN" / "control.in", version, arch)
-    (stage / "DEBIAN" / "control").write_text(control, encoding="utf-8")
-    for name in ("postinst", "postrm", "conffiles"):
-        src = HERE / "service" / "DEBIAN" / name
-        if not src.exists():
-            continue
-        dst = stage / "DEBIAN" / name
-        shutil.copy2(src, dst)
-        dst.chmod(0o755 if name in ("postinst", "postrm") else 0o644)
-
-    (stage / "usr" / "lib" / "nebula-commander" / "ncclient-run.sh").chmod(0o755)
-    (stage / "usr" / "lib" / "systemd" / "system" / "ncclient.service").chmod(0o644)
-    (stage / "usr" / "lib" / "systemd" / "system" / "ncclient-update.service").chmod(0o644)
-    (stage / "usr" / "lib" / "systemd" / "system" / "ncclient-update.timer").chmod(0o644)
-    (stage / "etc" / "default" / "ncclient").chmod(0o644)
-    (stage / "usr" / "share" / "polkit-1" / "rules.d" / "org.nixrtr.nebulacommander.rules").chmod(0o644)
-    (stage / "usr" / "share" / "polkit-1" / "actions" / "org.beardedtek.NebulaCommander1.policy").chmod(0o644)
-    (stage / "usr" / "share" / "dbus-1" / "system.d" / "org.beardedtek.NebulaCommander1.conf").chmod(0o644)
-    (stage / "usr" / "lib" / "tmpfiles.d" / "ncclient.conf").chmod(0o644)
-    return stage
-
-
 def stage_desktop(version: str, arch: str, work_dir: Path) -> Path:
     stage = work_dir / "nebula-commander-desktop"
     copy_tree(HERE / "desktop" / "payload", stage)
@@ -165,16 +96,11 @@ def stage_desktop(version: str, arch: str, work_dir: Path) -> Path:
         shutil.copy2(src, dst)
         dst.chmod(0o755)
 
-    app_client_dir = stage / "usr" / "share" / "nebula-commander-desktop" / "client"
-    app_client_dir.mkdir(parents=True, exist_ok=True)
-    for name in _CLIENT_SOURCE_FILES:
-        shutil.copy2(REPO_ROOT / "client" / name, app_client_dir / name)
-        (app_client_dir / name).chmod(0o644)
-    linux_dir = app_client_dir / "linux"
-    linux_dir.mkdir(parents=True, exist_ok=True)
-    for name in _LINUX_SOURCE_FILES:
-        shutil.copy2(REPO_ROOT / "client" / "linux" / name, linux_dir / name)
-        (linux_dir / name).chmod(0o644)
+    app_dir = stage / "usr" / "share" / "nebula-commander-desktop" / "nebula_commander_app"
+    app_dir.mkdir(parents=True, exist_ok=True)
+    for name in _APP_SOURCE_FILES:
+        shutil.copy2(REPO_ROOT / "nebula_commander_app" / name, app_dir / name)
+        (app_dir / name).chmod(0o644)
 
     (stage / "usr" / "bin" / "nebula-commander-desktop").chmod(0o755)
     (stage / "usr" / "share" / "applications" / "org.beardedtek.NebulaCommander.desktop").chmod(0o644)
@@ -183,26 +109,15 @@ def stage_desktop(version: str, arch: str, work_dir: Path) -> Path:
         stage / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "org.beardedtek.NebulaCommander.svg"
     )
     icon_dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(REPO_ROOT / "frontend" / "public" / "logo.svg", icon_dst)
+    shutil.copy2(ICON_SOURCE, icon_dst)
     icon_dst.chmod(0o644)
     return stage
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Build nebula-commander .deb packages")
+    ap = argparse.ArgumentParser(description="Build the nebula-commander-desktop .deb")
     ap.add_argument("--version", help="Package version (default: git describe)")
-    ap.add_argument("--arch", default=None, help="Debian arch for nebula-commander-client (default: detect from host)")
-    ap.add_argument(
-        "--ncclient-binary",
-        default=None,
-        help="Path to a pre-built frozen ncclient binary (default: client/binaries/dist/ncclient, built if missing)",
-    )
-    ap.add_argument(
-        "--only",
-        nargs="*",
-        choices=["client", "service", "desktop"],
-        help="Build only these packages (default: all three)",
-    )
+    ap.add_argument("--arch", default=None, help="Debian arch (default: detect; the package is arch 'all')")
     args = ap.parse_args()
 
     if shutil.which("dpkg-deb") is None:
@@ -215,35 +130,11 @@ def main() -> int:
 
     version = get_version(args.version)
     arch = deb_arch(args.arch)
-    only = set(args.only) if args.only else {"client", "service", "desktop"}
-
-    print(f"Building nebula-commander .deb packages: version={version} arch={arch} packages={sorted(only)}")
+    print(f"Building nebula-commander-desktop .deb: version={version}")
 
     with tempfile.TemporaryDirectory(prefix="nc-deb-") as tmp:
-        work_dir = Path(tmp)
-
-        if "client" in only:
-            default_binary = REPO_ROOT / "client" / "binaries" / "dist" / "ncclient"
-            ncclient_binary = Path(args.ncclient_binary) if args.ncclient_binary else default_binary
-            if not ncclient_binary.is_file():
-                print(f"{ncclient_binary} not found - building it first...")
-                subprocess.run(  # nosec B603
-                    [sys.executable, "build.py"], cwd=REPO_ROOT / "client" / "binaries", check=True
-                )
-            if not ncclient_binary.is_file():
-                print(f"ncclient binary still not found at {ncclient_binary} after build", file=sys.stderr)
-                return 1
-            stage = stage_client(version, arch, ncclient_binary, work_dir)
-            build_deb(stage, DIST_DIR / f"nebula-commander-client_{version}_{arch}.deb")
-
-        if "service" in only:
-            stage = stage_service(version, arch, work_dir)
-            build_deb(stage, DIST_DIR / f"nebula-commander-service_{version}_all.deb")
-
-        if "desktop" in only:
-            stage = stage_desktop(version, arch, work_dir)
-            build_deb(stage, DIST_DIR / f"nebula-commander-desktop_{version}_all.deb")
-
+        stage = stage_desktop(version, arch, Path(tmp))
+        build_deb(stage, DIST_DIR / f"nebula-commander-desktop_{version}_all.deb")
     return 0
 
 

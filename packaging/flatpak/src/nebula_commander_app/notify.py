@@ -1,7 +1,7 @@
 """
 Transient desktop notifications for state changes (connected/disconnected/
 error, a new route becomes available, DNS applied). No persistent indicator
-of any kind - see client/linux/desktop.py's module docstring for why (GNOME
+of any kind - see nebula_commander_app/desktop.py's module docstring for why (GNOME
 Shell has no tray icon support at all as of GNOME Shell 50; notifications,
 unlike tray icons, were never removed and work out of the box everywhere).
 
